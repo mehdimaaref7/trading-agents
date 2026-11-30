@@ -9,3 +9,6 @@ logs/
 reports/
 state/
 journal/
+
+# Dossier de travail des skills trader-* (portefeuille, état)
+trader/

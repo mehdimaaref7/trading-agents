@@ -306,9 +306,11 @@ def main(argv: list[str] | None = None) -> int:
     at.add_argument("symbol")
     sub.add_parser("duel", help="Comparer A (stratégie seule) et B (stratégie + analyste) depuis le début")
     sub.add_parser("heartbeat", help="Vérifier que la routine tourne bien")
+    from .scalping.commands import add_parsers as _scalp_parsers
+    scalp_handlers = _scalp_parsers(sub)
     a = ap.parse_args(argv)
     try:
-        handlers = {"backtest": _backtest, "optimize": _optimize, "coresat": _coresat,
+        handlers = {**scalp_handlers, "backtest": _backtest, "optimize": _optimize, "coresat": _coresat,
                     "check": _check, "run-daily": _run_daily, "analyst-test": _analyst_test, "duel": _duel,
                     "heartbeat": _heartbeat}
         if a.cmd == "status":

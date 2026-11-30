@@ -12,6 +12,19 @@ Le passage au réel se fera seulement après validation de critères définis à
 3. **Paper trading 2 à 3 mois** : l'agent propose, l'humain valide, tout est journalisé.
 4. **Passage au réel** sur critères fixés à l'avance (drawdown, Sharpe, nombre de trades), puis extension à la crypto.
 
+## Pipeline parallèle : scalping ATR sur démo FTMO (MT5)
+
+Indépendant du duel ci-dessus. Signaux ATR en 5 ou 10 minutes, exécution sur un compte **démo** FTMO via MetaTrader 5,
+garde-fous plus stricts que les règles FTMO, script Pine pour la voie TradingView + PineConnector.
+Tout est dans [docs/scalping-ftmo.md](docs/scalping-ftmo.md).
+
+```bash
+pip install -e ".[dev,mt5]"         # Windows, terminal MT5 installé
+trading-agents scalp-status         # compte démo, planchers, positions
+trading-agents scalp-backtest data/scalp_m5.csv --split 2026-07-01
+trading-agents scalp-run            # dry-run ; --execute pour envoyer sur la démo
+```
+
 ## Installation
 
 ```bash
