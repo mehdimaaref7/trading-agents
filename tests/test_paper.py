@@ -17,9 +17,9 @@ from test_backtest import make_panel
 # ------------------------------------------------------------ faux objets
 
 class FakeTrading:
-    def __init__(self, days, today, is_open=False):
+    def __init__(self, days, today, is_open=False, hour=17):
         self.days, self.is_open = days, is_open
-        self.ts = pd.Timestamp(today).tz_localize("America/New_York") + pd.Timedelta(hours=17)
+        self.ts = pd.Timestamp(today).tz_localize("America/New_York") + pd.Timedelta(hours=hour)
         self.closed, self.cancelled = [], []
 
     def get_clock(self):
@@ -248,3 +248,21 @@ def test_heartbeat_reports_missed_weekdays(tmp_path):
 def test_heartbeat_missing_file(tmp_path):
     from trading_agents.paper import heartbeat_missed_days
     assert heartbeat_missed_days(tmp_path / "state") is None
+
+
+def test_session_to_process():
+    from trading_agents.paper import session_to_process
+    days = [date(2026, 11, 27), date(2026, 11, 30), date(2026, 12, 1)]
+    ny = lambda s: pd.Timestamp(s, tz="America/New_York")
+    assert session_to_process(ny("2026-11-30 17:00"), days) == date(2026, 11, 30)
+    assert session_to_process(ny("2026-12-01 08:00"), days) == date(2026, 11, 30)  # rattrapage
+    assert session_to_process(ny("2026-11-28 10:00"), days) == date(2026, 11, 27)  # samedi
+
+
+def test_run_daily_catches_up_missed_decision_before_next_open(tmp_path):
+    env, panel, today = setup(tmp_path)
+    nxt = next(d for d in env.trading.days if d > today)
+    env.trading = FakeTrading(env.trading.days, nxt, hour=8)   # lendemain, 8 h à New York
+    s = run_daily(env)
+    assert s["status"] == "ok" and s["decision"] and s["date"] == today.isoformat()
+    assert env.broker.sent

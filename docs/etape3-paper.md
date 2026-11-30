@@ -45,9 +45,11 @@ Sur un portable, régler la tâche dans le Planificateur (Propriétés) :
   cocher « Sortir l'ordinateur du mode veille pour exécuter cette tâche » ;
 - Paramètres : cocher « Exécuter la tâche dès que possible si un démarrage planifié est manqué ».
 
-Une exécution rattrapée compte tant qu'elle a lieu avant minuit à New York (6 h à Paris).
-Après, la séance est perdue ; c'est grave seulement le dernier jour de bourse du mois
-(décision mensuelle).
+Une séance manquée le soir est rattrapée tant que la routine tourne avant l'ouverture
+suivante de New York (15 h 30 à Paris, y compris le week-end pour la séance du vendredi) :
+la routine traite alors la séance précédente, et les ordres partent à l'ouverture qui
+suit, comme dans le backtest. Lancée pendant les heures de bourse, elle ne fait rien.
+Une séance non rattrapée n'est grave que le dernier jour de bourse du mois (décision).
 Une relance le même jour ne repasse pas d'ordres.
 
 ## Suivi
