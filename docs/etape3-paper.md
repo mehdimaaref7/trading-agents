@@ -37,14 +37,26 @@ Le PC doit être allumé à cette heure-là. Dans une invite de commandes :
 schtasks /Create /TN "trading-agents-daily" /SC WEEKLY /D MON,TUE,WED,THU,FRI /ST 22:45 /TR "\"C:\Users\Dell\Desktop\dev\trading-agents\scripts\run_daily.bat\""
 ```
 
-Les sorties vont dans `logs\run_daily.log`. Pour tester tout de suite : `schtasks /Run /TN "trading-agents-daily"`.
+Les sorties vont dans `logs\run_daily.log`, avec le code retour de chaque exécution
+(0 = OK). Pour tester tout de suite : `schtasks /Run /TN "trading-agents-daily"`.
+
+Sur un portable, régler la tâche dans le Planificateur (Propriétés) :
+- Conditions : décocher « Ne démarrer la tâche que si l'ordinateur est sur secteur »,
+  cocher « Sortir l'ordinateur du mode veille pour exécuter cette tâche » ;
+- Paramètres : cocher « Exécuter la tâche dès que possible si un démarrage planifié est manqué ».
+
+Une séance manquée le soir est rattrapée tant que la routine tourne avant l'ouverture
+suivante de New York (15 h 30 à Paris, y compris le week-end pour la séance du vendredi) :
+la routine traite alors la séance précédente, et les ordres partent à l'ouverture qui
+suit, comme dans le backtest. Lancée pendant les heures de bourse, elle ne fait rien.
+Une séance non rattrapée n'est grave que le dernier jour de bourse du mois (décision).
 Une relance le même jour ne repasse pas d'ordres.
 
 ## Suivi
 
 ```
 trading-agents duel        # A contre B contre SPY depuis le début
-trading-agents heartbeat   # alerte si la routine n'a pas tourné depuis plus de 30 h
+trading-agents heartbeat   # liste les soirs de semaine manqués (week-ends exclus)
 ```
 
 Les décisions n'ont lieu que le dernier jour de bourse du mois (et au premier lancement).

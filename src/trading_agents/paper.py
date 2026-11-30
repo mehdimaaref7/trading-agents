@@ -72,6 +72,28 @@ def heartbeat_age_hours(state_dir: Path) -> float | None:
     return (datetime.now(timezone.utc) - last).total_seconds() / 3600
 
 
+def heartbeat_missed_days(state_dir: Path, now: datetime | None = None) -> list[date] | None:
+    """Jours de semaine (heure de New York) où la routine aurait dû tourner après
+    sa dernière exécution. Le week-end n'est pas compté ; les jours fériés de
+    bourse le sont (fausse alerte possible, sans gravité). None si jamais lancée."""
+    p = state_dir / "heartbeat.json"
+    if not p.exists():
+        return None
+    last = pd.Timestamp(json.loads(p.read_text(encoding="utf-8"))["last_run"])
+    now_ny = pd.Timestamp(now or datetime.now(timezone.utc)).tz_convert("America/New_York")
+    last_ny = last.tz_convert("America/New_York")
+    # Un jour J est dû une fois la clôture passée (16 h) + 1 h de marge.
+    due_until = now_ny.date() if now_ny.hour >= 17 else now_ny.date() - timedelta(days=1)
+    # Une exécution avant 17 h à New York ne couvre pas encore la séance du jour.
+    covered = last_ny.date() if last_ny.hour >= 17 else last_ny.date() - timedelta(days=1)
+    missed, d = [], covered + timedelta(days=1)
+    while d <= due_until:
+        if d.weekday() < 5:
+            missed.append(d)
+        d += timedelta(days=1)
+    return missed
+
+
 # ---------------------------------------------------------------- calendrier
 
 def is_decision_day(today: date, trading_days: list[date]) -> bool:
@@ -128,6 +150,18 @@ class Env:
     dry_run: bool = False
 
 
+def session_to_process(now_ny: pd.Timestamp, trading_days: list[date]) -> date:
+    """Séance à traiter, marché fermé : celle du jour si la clôture est passée,
+    sinon la précédente. Une exécution manquée le soir est ainsi rattrapée
+    jusqu'à l'ouverture suivante (15 h 30 à Paris), et les ordres partent bien
+    à l'ouverture qui suit la décision, comme dans le backtest."""
+    d = now_ny.date()
+    if d in trading_days and now_ny.hour >= 16:
+        return d
+    earlier = [x for x in trading_days if x < d]
+    return earlier[-1] if earlier else d
+
+
 def _trading_days(trading, today: date) -> list[date]:
     from alpaca.trading.requests import GetCalendarRequest
     cal = trading.get_calendar(GetCalendarRequest(start=today - timedelta(days=7),
@@ -147,17 +181,19 @@ def run_daily(env: Env, today: date | None = None) -> dict:
     state_path = env.state_dir / "duel.json"
     clock = env.trading.get_clock()
     now_ny = pd.Timestamp(clock.timestamp).tz_convert("America/New_York")
-    today = today or now_ny.date()
     log: list[str] = []
-    summary = {"date": today.isoformat(), "decision": False, "orders": [], "reviews": []}
+    summary = {"date": None, "decision": False, "orders": [], "reviews": []}
 
     if clock.is_open:
         write_heartbeat(env.state_dir, "marché ouvert : relancer après la clôture",
-                        date=today.isoformat())
+                        date=now_ny.date().isoformat())
+        summary["date"] = now_ny.date().isoformat()
         summary["status"] = "market_open"
         return summary
 
-    days = _trading_days(env.trading, today)
+    days = _trading_days(env.trading, today or now_ny.date())
+    today = today or session_to_process(now_ny, days)
+    summary["date"] = today.isoformat()
     if today not in days:
         write_heartbeat(env.state_dir, "jour sans bourse", date=today.isoformat())
         summary["status"] = "market_closed_today"
