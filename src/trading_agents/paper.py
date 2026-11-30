@@ -72,6 +72,28 @@ def heartbeat_age_hours(state_dir: Path) -> float | None:
     return (datetime.now(timezone.utc) - last).total_seconds() / 3600
 
 
+def heartbeat_missed_days(state_dir: Path, now: datetime | None = None) -> list[date] | None:
+    """Jours de semaine (heure de New York) où la routine aurait dû tourner après
+    sa dernière exécution. Le week-end n'est pas compté ; les jours fériés de
+    bourse le sont (fausse alerte possible, sans gravité). None si jamais lancée."""
+    p = state_dir / "heartbeat.json"
+    if not p.exists():
+        return None
+    last = pd.Timestamp(json.loads(p.read_text(encoding="utf-8"))["last_run"])
+    now_ny = pd.Timestamp(now or datetime.now(timezone.utc)).tz_convert("America/New_York")
+    last_ny = last.tz_convert("America/New_York")
+    # Un jour J est dû une fois la clôture passée (16 h) + 1 h de marge.
+    due_until = now_ny.date() if now_ny.hour >= 17 else now_ny.date() - timedelta(days=1)
+    # Une exécution avant 17 h à New York ne couvre pas encore la séance du jour.
+    covered = last_ny.date() if last_ny.hour >= 17 else last_ny.date() - timedelta(days=1)
+    missed, d = [], covered + timedelta(days=1)
+    while d <= due_until:
+        if d.weekday() < 5:
+            missed.append(d)
+        d += timedelta(days=1)
+    return missed
+
+
 # ---------------------------------------------------------------- calendrier
 
 def is_decision_day(today: date, trading_days: list[date]) -> bool:

@@ -219,3 +219,32 @@ def test_analyst_retries_without_fallbacks_when_rejected():
                              messages=SimpleNamespace(create=plain_create))
     v = NewsAnalyst(lambda s: [{"titre": "x"}], client=client).review(PICK, "2026-11-30")
     assert v.available and not v.veto
+
+
+def _hb(tmp_path, iso):
+    d = tmp_path / "state"
+    d.mkdir(exist_ok=True)
+    (d / "heartbeat.json").write_text(json.dumps({"last_run": iso}), encoding="utf-8")
+    return d
+
+
+def test_heartbeat_weekend_is_not_missed(tmp_path):
+    from datetime import datetime, timezone
+    from trading_agents.paper import heartbeat_missed_days
+    d = _hb(tmp_path, "2026-11-27T22:30:00+00:00")       # vendredi 17:30 NY
+    monday_noon = datetime(2026, 11, 30, 17, 0, tzinfo=timezone.utc)   # lundi 12:00 NY
+    assert heartbeat_missed_days(d, monday_noon) == []
+
+
+def test_heartbeat_reports_missed_weekdays(tmp_path):
+    from datetime import date, datetime, timezone
+    from trading_agents.paper import heartbeat_missed_days
+    d = _hb(tmp_path, "2026-11-25T21:45:00+00:00")       # mercredi 16:45 NY : séance pas couverte
+    monday_night = datetime(2026, 11, 30, 23, 0, tzinfo=timezone.utc)  # lundi 18:00 NY
+    assert heartbeat_missed_days(d, monday_night) == [
+        date(2026, 11, 25), date(2026, 11, 26), date(2026, 11, 27), date(2026, 11, 30)]
+
+
+def test_heartbeat_missing_file(tmp_path):
+    from trading_agents.paper import heartbeat_missed_days
+    assert heartbeat_missed_days(tmp_path / "state") is None

@@ -251,15 +251,19 @@ def _duel(a) -> int:
 def _heartbeat(a) -> int:
     from pathlib import Path
 
-    from .paper import heartbeat_age_hours
+    from .paper import heartbeat_age_hours, heartbeat_missed_days
     age = heartbeat_age_hours(Path("state"))
     if age is None:
         print("Aucun heartbeat : la routine n'a jamais tourné.")
         return 1
     print(f"Dernière exécution il y a {age:.1f} h.")
-    if age > 30:
-        print("ALERTE : la routine n'a pas tourné depuis plus de 30 h (hors week-end, vérifier le planificateur).")
+    missed = heartbeat_missed_days(Path("state"))
+    if missed:
+        print(f"ALERTE : routine manquée {len(missed)} soir(s) de semaine : "
+              f"{', '.join(d.isoformat() for d in missed)} (vérifier le planificateur ; "
+              "un jour férié de bourse peut aussi apparaître ici).")
         return 1
+    print("OK : aucune exécution manquée (week-ends exclus).")
     return 0
 
 
