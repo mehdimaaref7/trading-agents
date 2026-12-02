@@ -81,7 +81,21 @@ des planchers.
 2. **Dry-run en direct** une à deux semaines : `trading-agents scalp-run` (aucun ordre, tout est journalisé).
 3. **Exécution sur la démo** : `trading-agents scalp-run --execute`. Toujours la démo.
 
-Le PC doit rester allumé pendant la session (09:00-18:00 heure serveur). Le scalping ne rattrape pas une bougie ratée.
+Le PC doit rester allumé pendant la session (09:00-18:00 heure serveur, soit 08:00-17:00 à Paris). Le scalping ne
+rattrape pas une bougie ratée.
+
+### Lancement automatique chaque jour (Planificateur de tâches)
+
+`scripts\run_daily_scalp.bat` lance `scalp-run` (dry-run) et s'arrête seul à la fin de session. Sortie dans `logs\scalp.log`,
+décisions dans `journal\scalp\`. À créer une fois, dans une console Windows (adapter le chemin) :
+
+```
+schtasks /Create /TN "trading-agents-scalp" /SC WEEKLY /D MON,TUE,WED,THU,FRI /ST 07:55 /TR "\"C:\Users\lenovo\Desktop\Trading\trading-agents\scripts\run_daily_scalp.bat\""
+schtasks /Run /TN "trading-agents-scalp"
+```
+
+Le terminal MT5 doit pouvoir démarrer seul : si besoin, renseigner `MT5_PATH` dans `.env`. Sur un portable, dans les
+propriétés de la tâche : « Sortir l'ordinateur du mode veille », et décocher « seulement sur secteur ».
 
 ## Voie B : TradingView + PineConnector
 

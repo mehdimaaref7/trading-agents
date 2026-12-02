@@ -352,3 +352,11 @@ def test_gold_backtest_sizes_in_lots_of_100_oz():
     for t in res.trades:
         assert t.risk <= 25.0 + 1e-6
         assert 0.01 <= t.lots <= 1.0
+
+
+def test_session_over_at_flat_time():
+    from datetime import datetime
+    from trading_agents.scalping.runner import session_over
+    p = ScalpParams()
+    assert not session_over(datetime(2026, 12, 3, 17, 59), p)
+    assert session_over(datetime(2026, 12, 3, 18, 0), p)

@@ -114,17 +114,35 @@ def step(broker, settings: ScalpSettings, params: ScalpParams = ScalpParams(),
     return ev
 
 
+def session_over(now: datetime, params: ScalpParams) -> bool:
+    """Vrai une fois l'heure de fermeture passée (heure serveur) : la boucle du jour s'arrête."""
+    return now.hour * 60 + now.minute >= _hm(params.flat_at)
+
+
 def run_loop(broker, settings: ScalpSettings, params: ScalpParams = ScalpParams(),
-             execute: bool = False, poll_seconds: int = 10) -> None:  # pragma: no cover - boucle temps réel
-    """Appelle `step` peu après chaque clôture de bougie. Ctrl+C pour arrêter."""
+             execute: bool = False, poll_seconds: int = 10,
+             stop_at_session_end: bool = True) -> None:  # pragma: no cover - boucle temps réel
+    """Appelle `step` peu après chaque clôture de bougie, jusqu'à la fin de session
+    (ou Ctrl+C). Une erreur passagère de MT5 est journalisée et on réessaie."""
     tf = settings.timeframe_minutes * 60
     print(f"Scalping {settings.symbol} M{settings.timeframe_minutes} - "
-          f"{'EXÉCUTION (démo)' if execute else 'dry-run'} - Ctrl+C pour arrêter")
+          f"{'EXÉCUTION (démo)' if execute else 'dry-run'} - Ctrl+C pour arrêter", flush=True)
+    errors = 0
     while True:
-        ev = step(broker, settings, params, execute=execute)
-        if ev["action"] != "bougie déjà traitée":
-            print(f"[{ev['server_time']}] {ev['action']}" +
-                  (f" : {'; '.join(ev['reasons'])}" if ev.get("reasons") else ""))
+        try:
+            ev = step(broker, settings, params, execute=execute)
+            errors = 0
+            if ev["action"] != "bougie déjà traitée":
+                print(f"[{ev['server_time']}] {ev['action']}" +
+                      (f" : {'; '.join(ev['reasons'])}" if ev.get("reasons") else ""), flush=True)
+            if stop_at_session_end and session_over(broker.server_now(settings.symbol), params):
+                print("Fin de session : arrêt de la boucle jusqu'à demain.", flush=True)
+                return
+        except Exception as e:  # MT5 déconnecté, cotation absente...
+            errors += 1
+            print(f"Erreur ({errors}) : {e}", flush=True)
+            if errors >= 10:
+                raise
         now = time.time()
         wait = tf - (now % tf) + 3  # 3 s après la clôture
         time.sleep(min(wait, poll_seconds * 30))
