@@ -118,16 +118,33 @@ class Mt5Broker:
         if not mt5.symbol_select(symbol, True):
             raise ConfigError(f"Symbole {symbol} introuvable dans MT5 : {mt5.last_error()}")
         tf = {5: mt5.TIMEFRAME_M5, 10: mt5.TIMEFRAME_M10}[minutes]
-        end = datetime.now(timezone.utc) + timedelta(days=1)
-        rates = mt5.copy_rates_range(symbol, tf, end - timedelta(days=days + 1), end)
-        if rates is None or len(rates) == 0:
+        # Jamais de date dans le futur (MT5 répond « Invalid params ») : fin = maintenant UTC - 1 min,
+        # et découpage par tranches de 30 jours pour rester sous les limites du terminal.
+        stop = datetime.now(timezone.utc) - timedelta(minutes=1)
+        cur = stop - timedelta(days=days)
+        chunks = []
+        while cur < stop:
+            nxt = min(cur + timedelta(days=30), stop)
+            r = mt5.copy_rates_range(symbol, tf, cur, nxt)
+            if r is not None and len(r):
+                chunks.append(pd.DataFrame(r))
+            cur = nxt
+        if not chunks:
             want = days * 24 * 60 // minutes
-            info = mt5.terminal_info()
-            cap = getattr(info, "maxbars", 0) or want
-            rates = mt5.copy_rates_from_pos(symbol, tf, 0, min(want, cap))
-        if rates is None or len(rates) == 0:
-            raise ConfigError(f"Aucune bougie reçue pour {symbol} : {mt5.last_error()}")
-        df = pd.DataFrame(rates)
+            cap = getattr(mt5.terminal_info(), "maxbars", 0) or want
+            n = min(want, cap)
+            while n >= 500:  # on réduit tant que MT5 refuse
+                r = mt5.copy_rates_from_pos(symbol, tf, 1, n)
+                if r is not None and len(r):
+                    chunks.append(pd.DataFrame(r))
+                    break
+                n //= 2
+        if not chunks:
+            raise ConfigError(f"Aucune bougie reçue pour {symbol} : {mt5.last_error()}. "
+                              "Ouvre un graphique EURUSD M5 dans MT5, fais défiler vers la gauche pour charger "
+                              "l'historique, puis relance.")
+        rates = pd.concat(chunks, ignore_index=True).drop_duplicates("time").sort_values("time")
+        df = rates.reset_index(drop=True)
         df["time"] = pd.to_datetime(df["time"], unit="s")
         return df
 

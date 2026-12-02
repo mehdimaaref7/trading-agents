@@ -285,7 +285,13 @@ def test_mt5_history_falls_back_when_range_refused():
     fake = _fake_mt5()
     calls = {}
     fake.symbol_select = lambda s, on: True
-    fake.copy_rates_range = lambda s, tf, a, b: (calls.setdefault("tz", a.tzinfo), None)[1]
+    from datetime import datetime, timezone
+    def rng(s, tf, a, b):
+        calls.setdefault("tz", a.tzinfo)
+        assert b <= datetime.now(timezone.utc)   # jamais de date future
+        calls["chunks"] = calls.get("chunks", 0) + 1
+        return None
+    fake.copy_rates_range = rng
     fake.terminal_info = lambda: SimpleNamespace(maxbars=1000)
     rows = [(1_764_500_000 + 300 * i, 1.1, 1.1001, 1.0999, 1.1, 10, 2, 0) for i in range(5)]
     arr = np.array(rows, dtype=[("time", "i8"), ("open", "f8"), ("high", "f8"), ("low", "f8"), ("close", "f8"),
@@ -295,4 +301,20 @@ def test_mt5_history_falls_back_when_range_refused():
     df = br.history("EURUSD", 5, 365)
     assert calls["tz"] is not None          # dates UTC « aware »
     assert calls["n"] == 1000               # plafonné à maxbars
+    assert calls["chunks"] >= 12            # tranches de 30 jours
     assert len(df) == 5 and str(df["time"].dtype).startswith("datetime64")
+
+
+def test_mt5_history_concatenates_chunks():
+    from trading_agents.scalping.mt5_broker import Mt5Broker
+    from trading_agents.scalping.settings import Mt5Credentials
+    fake = _fake_mt5()
+    fake.symbol_select = lambda s, on: True
+    dt = [("time", "i8"), ("open", "f8"), ("high", "f8"), ("low", "f8"), ("close", "f8"),
+          ("tick_volume", "i8"), ("spread", "i4"), ("real_volume", "i8")]
+    def rng(s, tf, a, b):
+        t0 = int(a.timestamp())
+        return np.array([(t0 + 300 * i, 1.1, 1.1, 1.1, 1.1, 1, 2, 0) for i in range(3)], dtype=dt)
+    fake.copy_rates_range = rng
+    df = Mt5Broker(Mt5Credentials(1, "x", "FTMO-Demo"), mt5=fake).history("EURUSD", 5, 90)
+    assert len(df) == 9 and df["time"].is_monotonic_increasing
