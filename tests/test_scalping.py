@@ -360,3 +360,30 @@ def test_session_over_at_flat_time():
     p = ScalpParams()
     assert not session_over(datetime(2026, 12, 3, 17, 59), p)
     assert session_over(datetime(2026, 12, 3, 18, 0), p)
+
+
+def test_test_order_command_opens_and_closes(monkeypatch):
+    from trading_agents.scalping import commands
+    from trading_agents.scalping.mt5_broker import Mt5Broker
+    from trading_agents.scalping.settings import Mt5Credentials
+    fake = _fake_mt5()
+    fake.terminal_info = lambda: SimpleNamespace(trade_allowed=True)
+    br = Mt5Broker(Mt5Credentials(1, "x", "FTMO-Demo"), mt5=fake)
+    monkeypatch.setattr(commands, "_broker", lambda: br)
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    assert commands._test_order(SimpleNamespace(side="buy")) == 0
+    opened, closed = fake.sent[0], fake.sent[-1]
+    assert opened["volume"] == 0.01 and opened["sl"] < opened["price"] < opened["tp"]
+    assert closed["position"] == 7
+
+
+def test_test_order_stops_if_algo_trading_off(monkeypatch):
+    from trading_agents.scalping import commands
+    from trading_agents.scalping.mt5_broker import Mt5Broker
+    from trading_agents.scalping.settings import Mt5Credentials
+    fake = _fake_mt5()
+    fake.terminal_info = lambda: SimpleNamespace(trade_allowed=False)
+    br = Mt5Broker(Mt5Credentials(1, "x", "FTMO-Demo"), mt5=fake)
+    monkeypatch.setattr(commands, "_broker", lambda: br)
+    assert commands._test_order(SimpleNamespace(side="buy")) == 1
+    assert fake.sent == []

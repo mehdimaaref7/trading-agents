@@ -25,7 +25,9 @@ def add_parsers(sub) -> dict:
     d = sub.add_parser("scalp-download", help="Télécharger des bougies M5 depuis MT5 vers un CSV")
     d.add_argument("--days", type=int, default=180)
     d.add_argument("--out", help="Fichier de sortie (par défaut data/scalp_<SYMBOLE>_m5.csv)")
-    return {"scalp-backtest": _backtest, "scalp-status": _status, "scalp-run": _run, "scalp-download": _download}
+    t = sub.add_parser("scalp-test-order", help="Test sur la DÉMO : ouvre 1 micro-lot avec stop, puis le ferme")
+    t.add_argument("--side", choices=("buy", "sell"), default="buy")
+    return {"scalp-test-order": _test_order, "scalp-backtest": _backtest, "scalp-status": _status, "scalp-run": _run, "scalp-download": _download}
 
 
 def _add_params(p: argparse.ArgumentParser) -> None:
@@ -150,3 +152,38 @@ def _download(a) -> int:
     finally:
         br.shutdown()
     return 0
+
+
+def _test_order(a) -> int:
+    """Vérifie toute la chaîne d'ordre (Algo Trading, remplissage, stop) avec le plus petit lot."""
+    import time as _time
+
+    from .settings import load_scalp_settings
+    st = load_scalp_settings()
+    br = _broker()  # refuse un compte réel
+    try:
+        sym = st.symbol
+        mt5 = br.mt5
+        info = mt5.terminal_info()
+        if info is not None and not getattr(info, "trade_allowed", True):
+            print("Algo Trading est DÉSACTIVÉ dans MT5 : clique sur le bouton « Algo Trading » (il doit être vert).")
+            return 1
+        spec = br.spec(sym)
+        tick = br.tick(sym)
+        price = tick.ask if a.side == "buy" else tick.bid
+        dist = max(50 * br.point(sym), 3 * (tick.ask - tick.bid))
+        sgn = 1 if a.side == "buy" else -1
+        sl, tp = price - sgn * dist, price + sgn * dist
+        print(f"Ordre test {a.side} {spec.volume_min} lot {sym} à ~{price}, stop {sl:.2f}, objectif {tp:.2f}")
+        res = br.market_order(sym, a.side, spec.volume_min, sl, tp, comment="scalp-test")
+        print(f"OK : ordre accepté (ticket {getattr(res, 'order', '?')}, prix {getattr(res, 'price', '?')})")
+        _time.sleep(3)
+        n = br.close_all("scalp-test-close")
+        print(f"Position fermée : {n}. Regarde l'onglet Historique de MT5 (commentaire scalp-test).")
+        return 0 if n == 1 else 1
+    except RuntimeError as e:
+        print(f"ÉCHEC : {e}")
+        print("Code 10027 = Algo Trading désactivé dans le terminal ; 10018 = marché fermé.")
+        return 1
+    finally:
+        br.shutdown()
