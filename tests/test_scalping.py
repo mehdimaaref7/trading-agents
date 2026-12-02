@@ -277,3 +277,22 @@ def test_mt5_broker_state_and_orders():
     with pytest.raises(ValueError):
         br.market_order("EURUSD", "buy", 0.1, 0, 1.102)
     assert br.close_all() == 1 and fake.sent[-1]["type"] == fake.ORDER_TYPE_BUY  # rachat du short
+
+
+def test_mt5_history_falls_back_when_range_refused():
+    from trading_agents.scalping.mt5_broker import Mt5Broker
+    from trading_agents.scalping.settings import Mt5Credentials
+    fake = _fake_mt5()
+    calls = {}
+    fake.symbol_select = lambda s, on: True
+    fake.copy_rates_range = lambda s, tf, a, b: (calls.setdefault("tz", a.tzinfo), None)[1]
+    fake.terminal_info = lambda: SimpleNamespace(maxbars=1000)
+    rows = [(1_764_500_000 + 300 * i, 1.1, 1.1001, 1.0999, 1.1, 10, 2, 0) for i in range(5)]
+    arr = np.array(rows, dtype=[("time", "i8"), ("open", "f8"), ("high", "f8"), ("low", "f8"), ("close", "f8"),
+                                ("tick_volume", "i8"), ("spread", "i4"), ("real_volume", "i8")])
+    fake.copy_rates_from_pos = lambda s, tf, start, n: (calls.setdefault("n", n), arr)[1]
+    br = Mt5Broker(Mt5Credentials(1, "x", "FTMO-Demo"), mt5=fake)
+    df = br.history("EURUSD", 5, 365)
+    assert calls["tz"] is not None          # dates UTC « aware »
+    assert calls["n"] == 1000               # plafonné à maxbars
+    assert len(df) == 5 and str(df["time"].dtype).startswith("datetime64")

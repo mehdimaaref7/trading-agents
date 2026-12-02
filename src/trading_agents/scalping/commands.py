@@ -122,25 +122,18 @@ def _run(a) -> int:
 
 
 def _download(a) -> int:
-    from datetime import datetime, timedelta
-
-    import pandas as pd
-
     from .settings import load_scalp_settings
     st = load_scalp_settings()
     br = _broker()
     try:
-        mt5 = br.mt5
-        end = datetime.now()
-        rates = mt5.copy_rates_range(st.symbol, mt5.TIMEFRAME_M5, end - timedelta(days=a.days), end)
-        if rates is None or len(rates) == 0:
-            print(f"Aucune bougie reçue : {mt5.last_error()}")
-            return 1
-        df = pd.DataFrame(rates)
-        df["time"] = pd.to_datetime(df["time"], unit="s")
+        df = br.history(st.symbol, 5, a.days)
         Path(a.out).parent.mkdir(parents=True, exist_ok=True)
         df.to_csv(a.out, index=False)
-        print(f"{len(df)} bougies M5 {st.symbol} écrites dans {a.out}")
+        first, last = df["time"].iloc[0], df["time"].iloc[-1]
+        print(f"{len(df)} bougies M5 {st.symbol} ({first} -> {last}, heure serveur) écrites dans {a.out}")
+        if (last - first).days < a.days * 0.9:
+            print("Historique plus court que demandé : dans MT5, Outils > Options > Graphiques, "
+                  "mets « Nb max de barres dans le graphique » sur Unlimited, redémarre MT5 et relance.")
     finally:
         br.shutdown()
     return 0

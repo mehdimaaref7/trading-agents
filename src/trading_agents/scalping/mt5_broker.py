@@ -106,6 +106,31 @@ class Mt5Broker:
         df["spread"] = df["spread"].astype(float) * self.point(symbol)
         return df[["open", "high", "low", "close", "spread", "tick_volume"]]
 
+    def history(self, symbol: str, minutes: int, days: int) -> pd.DataFrame:
+        """Historique brut (time, open, high, low, close, tick_volume, spread, real_volume).
+
+        MT5 exige des dates en UTC « aware » et un symbole visible dans le Market Watch.
+        Si la plage est refusée (« Invalid params »), on retombe sur les N dernières
+        bougies, plafonnées au réglage « Max bars in chart » du terminal.
+        """
+        from datetime import timedelta
+        mt5 = self.mt5
+        if not mt5.symbol_select(symbol, True):
+            raise ConfigError(f"Symbole {symbol} introuvable dans MT5 : {mt5.last_error()}")
+        tf = {5: mt5.TIMEFRAME_M5, 10: mt5.TIMEFRAME_M10}[minutes]
+        end = datetime.now(timezone.utc) + timedelta(days=1)
+        rates = mt5.copy_rates_range(symbol, tf, end - timedelta(days=days + 1), end)
+        if rates is None or len(rates) == 0:
+            want = days * 24 * 60 // minutes
+            info = mt5.terminal_info()
+            cap = getattr(info, "maxbars", 0) or want
+            rates = mt5.copy_rates_from_pos(symbol, tf, 0, min(want, cap))
+        if rates is None or len(rates) == 0:
+            raise ConfigError(f"Aucune bougie reçue pour {symbol} : {mt5.last_error()}")
+        df = pd.DataFrame(rates)
+        df["time"] = pd.to_datetime(df["time"], unit="s")
+        return df
+
     def tick(self, symbol: str):
         return self.mt5.symbol_info_tick(symbol)
 
