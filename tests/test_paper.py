@@ -52,6 +52,20 @@ class FakeBroker:
         self.sent.append(order)
         return f"id-{order.symbol}"
 
+    # stops chez le broker
+    qty: dict = {}
+    protected: set = set()
+
+    def held_quantities(self):
+        return dict(self.qty)
+
+    def open_stop_symbols(self):
+        return set(self.protected)
+
+    def place_stop(self, symbol, qty, stop):
+        self.stops = getattr(self, "stops", []) + [(symbol, qty, stop)]
+        return f"stop-{symbol}"
+
 
 class FakeAnalyst:
     def __init__(self, veto_symbols=()):
@@ -266,3 +280,53 @@ def test_run_daily_catches_up_missed_decision_before_next_open(tmp_path):
     s = run_daily(env)
     assert s["status"] == "ok" and s["decision"] and s["date"] == today.isoformat()
     assert env.broker.sent
+
+
+# ------------------------------------------------------------ stops chez le broker
+
+def test_missing_stop_is_replaced_at_recorded_level(tmp_path):
+    env, panel, today = setup(tmp_path)
+    run_daily(env)                                       # 1er run : achats enregistrés
+    bought = {o["symbol"]: o["stop"] for o in
+              json.loads((tmp_path / "state" / "duel.json").read_text())["orders"]}
+    sym = sorted(bought)[0]
+    env.broker.qty = {sym: 7, "TSLA": 3}                 # TSLA hors univers : ignoré
+    env.broker.protected = set()
+    s = run_daily(env, today=today)                      # relance, pas de nouvelle décision
+    assert env.broker.stops == [(sym, 7, bought[sym])]
+    assert any(o["side"] == "stop" and o["status"] == "sent" for o in s["orders"])
+
+
+def test_existing_stop_is_left_alone(tmp_path):
+    env, panel, today = setup(tmp_path)
+    run_daily(env)
+    sym = json.loads((tmp_path / "state" / "duel.json").read_text())["orders"][0]["symbol"]
+    env.broker.qty, env.broker.protected = {sym: 7}, {sym}
+    run_daily(env, today=today)
+    assert not getattr(env.broker, "stops", [])
+
+
+def test_broker_buy_uses_gtc_so_stop_leg_does_not_expire():
+    from alpaca.trading.enums import OrderClass, TimeInForce
+    from trading_agents.broker import AlpacaBroker
+    from trading_agents.risk import OrderRequest
+    sent = []
+    b = object.__new__(AlpacaBroker)
+    b.risk = RiskManager()
+    b.portfolio = lambda: Portfolio(100_000, 100_000, {}, 100_000, 100_000)
+    b.client = SimpleNamespace(submit_order=lambda req: sent.append(req) or SimpleNamespace(id="x"))
+    b.submit(OrderRequest("AAPL", "buy", 10, 200.0, 190.0))
+    assert sent[0].time_in_force == TimeInForce.GTC
+    assert sent[0].order_class == OrderClass.OTO and sent[0].stop_loss.stop_price == 190.0
+
+
+def test_open_stop_symbols_sees_oto_legs():
+    from alpaca.trading.enums import OrderSide, OrderType
+    from trading_agents.broker import AlpacaBroker
+    leg = SimpleNamespace(symbol="MA", side=OrderSide.SELL, order_type=OrderType.STOP, legs=None)
+    parent = SimpleNamespace(symbol="MA", side=OrderSide.BUY, order_type=OrderType.MARKET, legs=[leg])
+    lone = SimpleNamespace(symbol="XOM", side=OrderSide.SELL, order_type=OrderType.STOP, legs=None)
+    other = SimpleNamespace(symbol="XLE", side=OrderSide.SELL, order_type=OrderType.LIMIT, legs=None)
+    b = object.__new__(AlpacaBroker)
+    b.client = SimpleNamespace(get_orders=lambda req: [parent, lone, other])
+    assert b.open_stop_symbols() == {"MA", "XOM"}
