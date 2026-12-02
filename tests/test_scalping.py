@@ -318,3 +318,11 @@ def test_mt5_history_concatenates_chunks():
     fake.copy_rates_range = rng
     df = Mt5Broker(Mt5Credentials(1, "x", "FTMO-Demo"), mt5=fake).history("EURUSD", 5, 90)
     assert len(df) == 9 and df["time"].is_monotonic_increasing
+
+
+def test_backtest_reports_floor_blocking():
+    # Commission énorme : chaque trade perd, on finit coincé près du plancher -6 %.
+    res = run_backtest(make_bars(days=120), costs=Costs(commission_per_lot=60))
+    s = res.stats()
+    if s["return_pct"] < -0.055:
+        assert s["stopped_reason"] is not None

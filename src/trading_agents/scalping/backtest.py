@@ -101,6 +101,7 @@ def run_backtest(bars: pd.DataFrame, params: ScalpParams = ScalpParams(),
     trades: list[Trade] = []
     eq_times, eq_vals = [], []
     stopped_reason = None
+    floor_blocked = None  # date à partir de laquelle le plancher total empêche tout nouveau trade
 
     def close(i, price, reason, t):
         nonlocal balance, pos
@@ -159,7 +160,11 @@ def run_backtest(bars: pd.DataFrame, params: ScalpParams = ScalpParams(),
             tp = entry + side * tp_d[i - 1]
             lots = lots_for_risk(guard.risk_budget(state), sl_d[i - 1], spec)
             risk = risk_of(lots, sl_d[i - 1], spec)
-            if lots > 0 and guard.check_new_trade(state, risk):
+            ok = lots > 0 and guard.check_new_trade(state, risk)
+            if lots > 0 and not ok and floor_blocked is None and \
+                    state.equity - risk < guard.total_floor(state):
+                floor_blocked = t
+            if ok:
                 pos = {"side": side, "lots": lots, "entry": entry, "sl": sl, "tp": tp, "time": t, "risk": risk,
                        "spread_cost": lots * spread[i] / spec.tick_size * spec.tick_value}
                 trades_today += 1
@@ -175,6 +180,8 @@ def run_backtest(bars: pd.DataFrame, params: ScalpParams = ScalpParams(),
     if pos is not None:
         close(len(df) - 1, c[-1], "fin des données", df.index[-1])
         eq_vals[-1] = balance
+    if stopped_reason is None and floor_blocked is not None:
+        stopped_reason = f"plus aucun trade possible depuis {floor_blocked:%Y-%m-%d} (trop près du plancher de perte totale)"
     return BacktestResult(trades, pd.Series(eq_vals, index=pd.DatetimeIndex(eq_times), dtype=float),
                           initial_balance, stopped_reason, daily_stops)
 
