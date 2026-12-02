@@ -5,6 +5,7 @@ REM Dry-run par défaut : aucun ordre. Pour envoyer sur la DÉMO, mettre SCALP_E
 cd /d "%~dp0\.."
 if not exist logs mkdir logs
 call .venv\Scripts\activate.bat
+set PYTHONIOENCODING=utf-8
 echo ===== %date% %time% ===== >> logs\scalp.log
 set EXEC=
 for /f "tokens=1,* delims==" %%A in ('findstr /b /c:"SCALP_EXECUTE=" .env 2^>nul') do set EXEC=%%B
