@@ -261,12 +261,45 @@ def run_daily(env: Env, today: date | None = None) -> dict:
             summary["orders"].append(order)
             state.orders.append({"date": today.isoformat(), **order})
 
+    sold = {o["symbol"] for o in summary["orders"] if o["side"] == "sell"}
+    _ensure_stops(env, state, summary, log, skip=sold)
+
     state.save(state_path)
     books = replay_books(panel, state, strategy)
     summary["status"] = "ok"
     _write_journal(env, today, summary, books, log)
     write_heartbeat(env.state_dir, "ok", date=today.isoformat(), decision=summary["decision"])
     return summary
+
+
+def _ensure_stops(env: Env, state: DuelState, summary: dict, log: list[str],
+                  skip: set[str]) -> None:
+    """Chaque position de l'univers doit avoir un stop ouvert chez le broker.
+    S'il manque (expiré, annulé), on le repose au niveau enregistré à l'achat."""
+    try:
+        held = {s: q for s, q in env.broker.held_quantities().items()
+                if s in UNIVERSE and s not in skip and q > 0}
+        protected = env.broker.open_stop_symbols()
+    except Exception as e:      # le contrôle ne doit pas bloquer la routine
+        log.append(f"Contrôle des stops impossible : {e}")
+        return
+    last_stop = {o["symbol"]: o["stop"] for o in state.orders
+                 if o.get("side") == "buy" and o.get("stop")}
+    for s in sorted(set(held) - protected):
+        if s not in last_stop:
+            log.append(f"ATTENTION : {s} détenu sans stop, et aucun niveau enregistré.")
+            continue
+        order = {"symbol": s, "side": "stop", "qty": held[s], "stop": last_stop[s]}
+        if env.dry_run:
+            order["status"] = "dry_run"
+        else:
+            try:
+                order["id"] = env.broker.place_stop(s, held[s], last_stop[s])
+                order["status"] = "sent"
+            except Exception as e:
+                order["status"] = f"refusé : {e}"
+        log.append(f"Stop manquant reposé : {s} x{held[s]} à {last_stop[s]} $ ({order['status']})")
+        summary["orders"].append(order)
 
 
 def _write_journal(env: Env, today: date, summary: dict, books: dict | None, log: list[str]) -> Path:
