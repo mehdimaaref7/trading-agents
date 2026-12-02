@@ -13,9 +13,8 @@ def add_parsers(sub) -> dict:
     b.add_argument("--timeframe", type=int, choices=(5, 10), default=5)
     b.add_argument("--split", help="Date de début du hors-échantillon, ex. 2026-06-01")
     b.add_argument("--balance", type=float, default=10_000)
-    b.add_argument("--commission", type=float, default=5.0, help="Commission par lot aller-retour")
-    b.add_argument("--point", type=float, default=0.00001, help="Taille du point MT5 (0.00001 pour EURUSD)")
-    b.add_argument("--tick-value", type=float, default=1.0, help="Valeur d'un tick pour 1 lot (EURUSD : 1 $)")
+    b.add_argument("--symbol", help="Symbole (par défaut SCALP_SYMBOL, XAUUSD)")
+    b.add_argument("--commission", type=float, help="Commission par lot aller-retour (sinon estimation du symbole)")
     _add_params(b)
     s = sub.add_parser("scalp-status", help="Compte démo FTMO : solde, limites, positions (lecture seule)")
     s.add_argument("--symbol")
@@ -25,7 +24,7 @@ def add_parsers(sub) -> dict:
     _add_params(r)
     d = sub.add_parser("scalp-download", help="Télécharger des bougies M5 depuis MT5 vers un CSV")
     d.add_argument("--days", type=int, default=180)
-    d.add_argument("--out", default="data/scalp_m5.csv")
+    d.add_argument("--out", help="Fichier de sortie (par défaut data/scalp_<SYMBOLE>_m5.csv)")
     return {"scalp-backtest": _backtest, "scalp-status": _status, "scalp-run": _run, "scalp-download": _download}
 
 
@@ -49,19 +48,27 @@ def _backtest(a) -> int:
     from .data import load_bars, resample
     from .sizing import SymbolSpec
 
-    bars = resample(load_bars(a.csv, point=a.point), a.timeframe)
+    from .settings import load_scalp_settings
+    from .symbols import load_spec
+
+    symbol = (a.symbol or load_scalp_settings().symbol).upper()
+    info, origin = load_spec(a.csv, symbol)
+    commission = a.commission if a.commission is not None else info.commission_per_lot
+    bars = resample(load_bars(a.csv, point=info.point), a.timeframe)
     p = _params(a)
-    spec = SymbolSpec(tick_size=a.point, tick_value=a.tick_value)
-    costs = Costs(commission_per_lot=a.commission, slippage=2 * a.point)
+    spec = SymbolSpec(tick_size=info.tick_size, tick_value=info.tick_value)
+    slippage = max(2 * info.point, 0.5 * float(bars["spread"].median()))
+    costs = Costs(commission_per_lot=commission, slippage=slippage)
     parts = [("Période complète", bars)]
     if a.split:
         parts += [("Apprentissage (avant " + a.split + ")", bars[bars.index < a.split]),
                   ("Hors échantillon (depuis " + a.split + ")", bars[bars.index >= a.split])]
-    out = [f"# Backtest scalping ATR M{a.timeframe}",
+    out = [f"# Backtest scalping ATR {info.symbol} M{a.timeframe}",
            "",
            f"Données : {a.csv}, {bars.index[0]} -> {bars.index[-1]} ({len(bars)} bougies, heure serveur)",
            f"Paramètres : {p}",
-           f"Coûts : commission {a.commission} par lot aller-retour, spread du fichier, glissement 0,2 pip",
+           f"Spécification : point {info.point:g}, valeur du tick {info.tick_value:g} par lot ({origin})",
+           f"Coûts : commission {commission:g} par lot aller-retour, spread du fichier, glissement {slippage:g}",
            ""]
     for name, part in parts:
         if len(part) < 200:
@@ -126,9 +133,15 @@ def _download(a) -> int:
     st = load_scalp_settings()
     br = _broker()
     try:
+        from .symbols import PRESETS, SymbolInfo, save_spec
         df = br.history(st.symbol, 5, a.days)
+        a.out = a.out or f"data/scalp_{st.symbol}_m5.csv"
         Path(a.out).parent.mkdir(parents=True, exist_ok=True)
         df.to_csv(a.out, index=False)
+        si = br.mt5.symbol_info(st.symbol)
+        preset = PRESETS.get(st.symbol)
+        save_spec(a.out, SymbolInfo(st.symbol, si.point, si.trade_tick_size, si.trade_tick_value,
+                                    preset.commission_per_lot if preset else 5.0))
         first, last = df["time"].iloc[0], df["time"].iloc[-1]
         print(f"{len(df)} bougies M5 {st.symbol} ({first} -> {last}, heure serveur) écrites dans {a.out}")
         if (last - first).days < a.days * 0.9:

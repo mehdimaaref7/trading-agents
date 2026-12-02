@@ -15,6 +15,14 @@ Issue : #16. Pipeline **séparé** du duel momentum (étape 3), qui continue de 
 | `src/trading_agents/scalping/pineconnector.py` | Format des commandes PineConnector |
 | `pine/atr_scalp.pine` | Même stratégie en Pine v5, alertes au format PineConnector |
 
+## Marché : l'or (XAUUSD) uniquement pour l'instant
+
+Choix du 2026-12-02. Premier essai sur EURUSD (un an de données FTMO, coupure au 2026-07-01) : aucun avantage,
+profit factor hors échantillon 0,58 en M5 et 0,49 en M10, pertes même avant coûts. Même stratégie, mêmes
+paramètres, testée maintenant sur l'or, sans réglage supplémentaire. `scalp-download` enregistre la vraie
+spécification MT5 du symbole (taille du point, valeur du tick) dans `<csv>.spec.json` ; la commission (6 $ par lot
+aller-retour par défaut sur l'or) est une estimation à vérifier sur le premier trade démo.
+
 ## Les deux voies
 
 ```
@@ -64,9 +72,9 @@ des planchers.
 
 1. **Backtest sur de vraies données MT5**, 6 mois minimum, avec un hors-échantillon :
    ```bash
-   trading-agents scalp-download --days 365          # data/scalp_m5.csv
-   trading-agents scalp-backtest data/scalp_m5.csv --split 2026-07-01
-   trading-agents scalp-backtest data/scalp_m5.csv --split 2026-07-01 --timeframe 10
+   trading-agents scalp-download --days 365          # data/scalp_XAUUSD_m5.csv (+ .spec.json lu dans MT5)
+   trading-agents scalp-backtest data/scalp_XAUUSD_m5.csv --split 2026-07-01
+   trading-agents scalp-backtest data/scalp_XAUUSD_m5.csv --split 2026-07-01 --timeframe 10
    ```
    Critère pour continuer : R moyen net > 0 et profit factor ≥ 1,1 **sur le hors-échantillon**, avec au moins 100 trades.
    Sinon on s'arrête là, comme pour le momentum.
@@ -77,7 +85,7 @@ Le PC doit rester allumé pendant la session (09:00-18:00 heure serveur). Le sca
 
 ## Voie B : TradingView + PineConnector
 
-1. Coller `pine/atr_scalp.pine` dans l'éditeur Pine, l'ajouter sur EURUSD 5 min.
+1. Coller `pine/atr_scalp.pine` dans l'éditeur Pine, l'ajouter sur XAUUSD 5 min.
 2. Dans les paramètres : License ID PineConnector (à garder pour toi), risque 0,25.
 3. PineConnector : installer l'EA dans MT5 démo, régler le mode de taille sur « risque % du solde » et sl/tp en
    **distance de prix**, comme les messages du script. Vérifier sur la doc PineConnector que `closeall` ferme bien
@@ -96,8 +104,8 @@ agent de trader sans passer par `FtmoGuard`. Rien n'est ajouté à `.mcp.json` p
 
 ## Ce qui peut mal tourner (à lire avant de s'emballer)
 
-- **Les coûts.** Sur EURUSD en 5 min, l'ATR tourne autour de 3 à 6 pips. Spread + commission FTMO font environ
-  0,7 pip par aller-retour : 10 à 20 % du stop. Sur des données aléatoires, ce backtest perd surtout à cause d'eux.
+- **Les coûts.** Sur l'or en 5 min, le spread s'écarte fort autour des annonces américaines (14:30 heure de Paris)
+  et à la réouverture. Sur EURUSD, spread + commission faisaient 10 à 20 % du stop. Sur des données aléatoires, ce backtest perd surtout à cause d'eux.
 - **Le surajustement.** Ne pas chercher « les meilleurs » paramètres sur toute la période. Une seule variante,
   validée hors échantillon, ou rien.
 - **L'écart backtest / réel.** Glissement sur les annonces macro, spread qui s'écarte à l'ouverture de Londres et

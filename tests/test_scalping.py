@@ -326,3 +326,29 @@ def test_backtest_reports_floor_blocking():
     s = res.stats()
     if s["return_pct"] < -0.055:
         assert s["stopped_reason"] is not None
+
+
+# ------------------------------------------------------------------- or (XAUUSD)
+def test_spec_file_wins_over_preset(tmp_path):
+    from trading_agents.scalping.symbols import PRESETS, SymbolInfo, load_spec, save_spec
+    csv = tmp_path / "scalp_XAUUSD_m5.csv"
+    info, origin = load_spec(csv, "xauusd")
+    assert info == PRESETS["XAUUSD"] and "préréglage" in origin
+    save_spec(csv, SymbolInfo("XAUUSD", 0.01, 0.01, 1.0, 7.0))
+    info, origin = load_spec(csv, "XAUUSD")
+    assert info.commission_per_lot == 7.0 and "MT5" in origin
+    with pytest.raises(ValueError):
+        load_spec(tmp_path / "x.csv", "BTCUSD")
+
+
+def test_gold_backtest_sizes_in_lots_of_100_oz():
+    # Or autour de 2 600 $, mouvements de quelques dollars par bougie M5.
+    bars = make_bars(days=30, spread=0.15)
+    for c in ("open", "high", "low", "close"):
+        bars[c] = (bars[c] - 1.10) * 10_000 + 2600   # 1 pip EURUSD -> 1 $ sur l'or
+    spec = SymbolSpec(tick_size=0.01, tick_value=1.0)
+    res = run_backtest(bars, spec=spec, costs=Costs(commission_per_lot=6.0, slippage=0.02))
+    assert res.trades
+    for t in res.trades:
+        assert t.risk <= 25.0 + 1e-6
+        assert 0.01 <= t.lots <= 1.0

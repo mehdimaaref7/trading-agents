@@ -1,7 +1,7 @@
 //@version=5
 // Scalping ATR - même logique que src/trading_agents/scalping/strategy.py
-// Usage : graphique 5 ou 10 minutes, EURUSD (flux FTMO ou OANDA), compte DÉMO uniquement.
-// Les alertes envoient une commande PineConnector : LicenseID,buy,EURUSD,risk=0.25,sl=...,tp=...
+// Usage : graphique 5 ou 10 minutes, XAUUSD (or, flux FTMO ou OANDA), compte DÉMO uniquement.
+// Les alertes envoient une commande PineConnector : LicenseID,buy,XAUUSD,risk=0.25,sl=...,tp=...
 // Les heures de session sont celles du fuseau choisi ci-dessous (par défaut heure de Paris,
 // qui correspond à heure serveur FTMO moins 1 h).
 strategy("ATR Scalp (démo FTMO)", overlay=true, initial_capital=10000, default_qty_type=strategy.fixed,
@@ -9,7 +9,7 @@ strategy("ATR Scalp (démo FTMO)", overlay=true, initial_capital=10000, default_
          slippage=2, process_orders_on_close=false, calc_on_every_tick=false)
 
 licenseId = input.string("", "PineConnector License ID (ne pas partager le script rempli)")
-pcSymbol  = input.string("EURUSD", "Symbole MT5")
+pcSymbol  = input.string("XAUUSD", "Symbole MT5")
 riskPct   = input.float(0.25, "Risque par trade (% du solde)", minval=0.05, maxval=1.0)
 emaLen    = input.int(50, "EMA tendance")
 atrLen    = input.int(14, "ATR")
@@ -38,7 +38,7 @@ tpDist = tpAtr * a
 
 plot(e, "EMA", color.orange)
 
-msg(side) => licenseId + "," + side + "," + pcSymbol + ",risk=" + str.tostring(riskPct) + ",sl=" + str.tostring(slDist, "#.#####") + ",tp=" + str.tostring(tpDist, "#.#####")
+msg(side) => licenseId + "," + side + "," + pcSymbol + ",risk=" + str.tostring(riskPct) + ",sl=" + str.tostring(slDist, "#.##") + ",tp=" + str.tostring(tpDist, "#.##")
 
 if longSig and strategy.position_size == 0
     strategy.entry("L", strategy.long, alert_message=msg("buy"))

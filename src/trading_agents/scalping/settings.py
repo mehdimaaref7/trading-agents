@@ -22,7 +22,7 @@ class Mt5Credentials:
 
 @dataclass(frozen=True)
 class ScalpSettings:
-    symbol: str = "EURUSD"
+    symbol: str = "XAUUSD"
     timeframe_minutes: int = 5
     initial_balance: float = 10_000.0     # solde de départ du compte FTMO (base des limites)
     pineconnector_license: str = ""
@@ -38,7 +38,7 @@ def load_scalp_settings() -> ScalpSettings:
     if tf not in (5, 10):
         raise ConfigError("SCALP_TIMEFRAME doit valoir 5 ou 10 (minutes).")
     return ScalpSettings(
-        symbol=_env("SCALP_SYMBOL", "EURUSD").upper(),
+        symbol=_env("SCALP_SYMBOL", "XAUUSD").upper(),
         timeframe_minutes=tf,
         initial_balance=float(_env("FTMO_INITIAL_BALANCE", "10000")),
         pineconnector_license=_env("PINECONNECTOR_LICENSE_ID"),

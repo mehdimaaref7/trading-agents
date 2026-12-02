@@ -21,7 +21,7 @@ Tout est dans [docs/scalping-ftmo.md](docs/scalping-ftmo.md).
 ```bash
 pip install -e ".[dev,mt5]"         # Windows, terminal MT5 installé
 trading-agents scalp-status         # compte démo, planchers, positions
-trading-agents scalp-backtest data/scalp_m5.csv --split 2026-07-01
+trading-agents scalp-backtest data/scalp_XAUUSD_m5.csv --split 2026-07-01
 trading-agents scalp-run            # dry-run ; --execute pour envoyer sur la démo
 ```
 
