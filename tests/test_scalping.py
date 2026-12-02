@@ -22,7 +22,7 @@ EURUSD = SymbolSpec(tick_size=0.00001, tick_value=1.0)
 def make_bars(days=20, seed=1, drift=0.0, spread=0.00002):
     rng = np.random.default_rng(seed)
     idx = pd.date_range("2026-01-05", periods=days * 288, freq="5min")
-    idx = idx[idx.dayofweek < 5]
+    idx = idx[idx.day_of_week < 5]
     steps = rng.normal(drift, 0.00025, len(idx))
     close = 1.10 + np.cumsum(steps)
     open_ = np.r_[close[0], close[:-1]]
