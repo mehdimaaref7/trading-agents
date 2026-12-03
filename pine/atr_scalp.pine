@@ -1,0 +1,53 @@
+//@version=5
+// Scalping ATR - même logique que src/trading_agents/scalping/strategy.py
+// Usage : graphique 5 ou 10 minutes, XAUUSD (or, flux FTMO ou OANDA), compte DÉMO uniquement.
+// Les alertes envoient une commande PineConnector : LicenseID,buy,XAUUSD,risk=0.25,sl=...,tp=...
+// Les heures de session sont celles du fuseau choisi ci-dessous (par défaut heure de Paris,
+// qui correspond à heure serveur FTMO moins 1 h).
+strategy("ATR Scalp (démo FTMO)", overlay=true, initial_capital=10000, default_qty_type=strategy.fixed,
+         default_qty_value=1, commission_type=strategy.commission.cash_per_contract, commission_value=5,
+         slippage=2, process_orders_on_close=false, calc_on_every_tick=false)
+
+licenseId = input.string("", "PineConnector License ID (ne pas partager le script rempli)")
+pcSymbol  = input.string("XAUUSD", "Symbole MT5")
+riskPct   = input.float(0.25, "Risque par trade (% du solde)", minval=0.05, maxval=1.0)
+emaLen    = input.int(50, "EMA tendance")
+atrLen    = input.int(14, "ATR")
+atrMaLen  = input.int(50, "Moyenne de l'ATR")
+brk       = input.int(6, "Cassure sur N bougies")
+slAtr     = input.float(1.5, "Stop (x ATR)")
+tpAtr     = input.float(2.0, "Objectif (x ATR)")
+sess      = input.session("0800-1630", "Session d'entrée")
+flatSess  = input.session("1700-2359", "Fermeture forcée à partir de")
+tz        = input.string("Europe/Paris", "Fuseau des sessions")
+
+e      = ta.ema(close, emaLen)
+a      = ta.atr(atrLen)
+aAvg   = ta.sma(a, atrMaLen)
+hh     = ta.highest(high, brk)[1]
+ll     = ta.lowest(low, brk)[1]
+inSess = not na(time(timeframe.period, sess, tz))
+flat   = not na(time(timeframe.period, flatSess, tz))
+lively = a > aAvg
+
+longSig  = barstate.isconfirmed and inSess and lively and close > e and close > hh
+shortSig = barstate.isconfirmed and inSess and lively and close < e and close < ll
+
+slDist = slAtr * a
+tpDist = tpAtr * a
+
+plot(e, "EMA", color.orange)
+
+msg(side) => licenseId + "," + side + "," + pcSymbol + ",risk=" + str.tostring(riskPct) + ",sl=" + str.tostring(slDist, "#.##") + ",tp=" + str.tostring(tpDist, "#.##")
+
+if longSig and strategy.position_size == 0
+    strategy.entry("L", strategy.long, alert_message=msg("buy"))
+    strategy.exit("Lx", "L", stop=close - slDist, limit=close + tpDist)
+if shortSig and strategy.position_size == 0
+    strategy.entry("S", strategy.short, alert_message=msg("sell"))
+    strategy.exit("Sx", "S", stop=close + slDist, limit=close - tpDist)
+if flat and strategy.position_size != 0
+    strategy.close_all(comment="flat", alert_message=licenseId + ",closeall," + pcSymbol)
+
+// Alerte TradingView : Condition = cette stratégie, message = {{strategy.order.alert_message}},
+// Webhook URL = celle donnée par PineConnector. Nécessite un abonnement TradingView avec webhooks.
