@@ -387,3 +387,14 @@ def test_test_order_stops_if_algo_trading_off(monkeypatch):
     monkeypatch.setattr(commands, "_broker", lambda: br)
     assert commands._test_order(SimpleNamespace(side="buy")) == 1
     assert fake.sent == []
+
+
+def test_test_orders_do_not_count_as_trades_today():
+    from trading_agents.scalping.mt5_broker import Mt5Broker
+    from trading_agents.scalping.settings import Mt5Credentials
+    fake = _fake_mt5()
+    fake.history_deals_get = lambda a, b: (
+        SimpleNamespace(type=0, profit=-0.8, commission=0.0, swap=0.0, fee=0.0, magic=5_100_516, entry=0, comment="scalp-test"),
+    )
+    s = Mt5Broker(Mt5Credentials(1, "x", "FTMO-Demo"), mt5=fake).account_state("XAUUSD", 10_000)
+    assert s.trades_today == 0

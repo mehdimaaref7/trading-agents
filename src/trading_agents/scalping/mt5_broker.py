@@ -64,7 +64,8 @@ class Mt5Broker:
                                       now.replace(tzinfo=timezone.utc)) or ()
         realized_today = sum(d.profit + d.commission + d.swap + getattr(d, "fee", 0.0) for d in deals
                              if d.type in (mt5.DEAL_TYPE_BUY, mt5.DEAL_TYPE_SELL))
-        trades_today = sum(1 for d in deals if d.magic == MAGIC and d.entry == mt5.DEAL_ENTRY_IN)
+        trades_today = sum(1 for d in deals if d.magic == MAGIC and d.entry == mt5.DEAL_ENTRY_IN
+                           and not str(getattr(d, "comment", "")).startswith("scalp-test"))
         positions = mt5.positions_get() or ()
         open_risk = 0.0
         for p in positions:
